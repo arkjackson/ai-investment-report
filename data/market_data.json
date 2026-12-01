@@ -1,0 +1,41 @@
+
+{
+  "report_date": "2026-12-01",
+  "indices": {
+    "KOSPI": {
+      "previous_close": 4000.0,
+      "close": 4032.0
+    },
+    "KOSDAQ": {
+      "previous_close": 900.0,
+      "close": 895.5
+    }
+  },
+  "stocks": [
+    {
+      "stock_code": "005930",
+      "previous_close": 100000,
+      "close": 102000
+    },
+    {
+      "stock_code": "000660",
+      "previous_close": 500000,
+      "close": 515000
+    },
+    {
+      "stock_code": "005380",
+      "previous_close": 200000,
+      "close": 202000
+    },
+    {
+      "stock_code": "035420",
+      "previous_close": 250000,
+      "close": 245000
+    },
+    {
+      "stock_code": "105560",
+      "previous_close": 100000,
+      "close": 101000
+    }
+  ]
+}

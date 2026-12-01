@@ -1,0 +1,41 @@
+
+{
+  "portfolio_id": "PF001",
+  "portfolio_name": "Domestic Equity Portfolio",
+  "currency": "KRW",
+  "initial_capital": 100000000,
+  "cash": 10000000,
+  "benchmark": "KOSPI",
+  "holdings": [
+    {
+      "stock_code": "005930",
+      "stock_name": "삼성전자",
+      "quantity": 250,
+      "average_price": 100000
+    },
+    {
+      "stock_code": "000660",
+      "stock_name": "SK하이닉스",
+      "quantity": 50,
+      "average_price": 500000
+    },
+    {
+      "stock_code": "005380",
+      "stock_name": "현대차",
+      "quantity": 100,
+      "average_price": 200000
+    },
+    {
+      "stock_code": "035420",
+      "stock_name": "NAVER",
+      "quantity": 40,
+      "average_price": 250000
+    },
+    {
+      "stock_code": "105560",
+      "stock_name": "KB금융",
+      "quantity": 100,
+      "average_price": 100000
+    }
+  ]
+}
