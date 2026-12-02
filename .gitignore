@@ -224,3 +224,6 @@ __marimo__/
 
 # Output
 outputs/
+
+# KIS token cache
+/.kis-cache/
