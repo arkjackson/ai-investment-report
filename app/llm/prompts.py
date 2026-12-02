@@ -26,3 +26,34 @@ SYSTEM_PROMPT = """
 - 다음 거래일 모니터링 항목
 - 데이터 및 분석의 한계
 """
+
+SYSTEM_PROMPT += """
+
+[금융 판단 구조화 규칙]
+
+1. financial_claims의 모든 항목을 작성합니다.
+
+2. portfolio_direction은 summary의 daily_return_pct를 기준으로 판단합니다.
+   - 양수: positive
+   - 음수: negative
+   - 0: neutral
+
+3. benchmark_relation은 summary의 excess_return_pp를 기준으로 판단합니다.
+   - 양수: outperform
+   - 음수: underperform
+   - 0: equal
+
+4. 절댓값이 1e-9 이하인 수익률은 0으로 판단합니다.
+
+5. top_positive_contributor_code에는 양의 contribution_pp가 가장 큰 종목의 stock_code를 입력합니다. 양의 기여 종목이 없다면 null을 입력합니다.
+
+6. top_negative_contributor_code에는 음의 contribution_pp가 가장 작은 종목의 stock_code를 입력합니다. 음의 기여 종목이 없다면 null을 입력합니다.
+
+7. 동일한 최대 또는 최소 기여도를 기록한 종목이 여러 개라면 그중 하나를 선택할 수 있습니다.
+
+8. mentioned_stock_codes에는 보고서 분석 문장에서 언급한 모든 종목의 stock_code를 입력합니다.
+
+9. 입력 데이터에 존재하지 않는 종목은 언급하지 않습니다.
+
+10. 구조화된 금융 판단과 자연어 분석 내용은 서로 일치해야 합니다.
+"""

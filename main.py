@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from app.analytics.portfolio import analyze_portfolio
 from app.llm.generator import generate_report
 from app.reports.renderer import render_report
+from app.reports.validator import validate_report
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -51,14 +52,14 @@ def main():
     portfolio = load_json(DATA_DIR / "portfolio.json")
     market_data = load_json(DATA_DIR / "market_data.json")
 
-    print("[1/5] Input data loaded.")
+    print("[1/6] Input data loaded.")
 
     # 2. 금융 데이터 분석
     analysis_data = analyze_portfolio(portfolio, market_data)
 
     validate_analysis(analysis_data)
 
-    print("[2/5] Portfolio analysis completed.")
+    print("[2/6] Portfolio analysis completed.")
 
     report_date = analysis_data["report_date"]
 
@@ -70,17 +71,44 @@ def main():
     # 3. LLM 보고서 생성
     generated_report = generate_report(analysis_data)
 
-    print("[3/5] LLM report generated.")
+    print("[3/6] LLM report generated.")
 
-    # 4. Markdown 보고서 렌더링
+    # 4. LLM 보고서 정합성 검증
+    validation_result = validate_report(analysis_data, generated_report)
+
+    save_json(OUTPUT_DIR / f"validation_{report_date}.json", validation_result)
+
+    generated_report["validation"] = validation_result
+
+    if not validation_result["passed"]:
+        save_json(OUTPUT_DIR / f"rejected_{report_date}.json", generated_report)
+
+        print("[ERROR] Report validation failed.")
+
+        for check in validation_result["checks"]:
+            if not check["passed"]:
+                print(
+                    f"- {check['name']}: "
+                    f"{check['detail']}"
+                )
+
+        raise RuntimeError("Report generation stopped due to validation failure.")
+
+    print(
+        "[4/6] Report validation passed. "
+        f"({validation_result['passed_checks']}/"
+        f"{validation_result['total_checks']})"
+    )
+
+    # 5. Markdown 보고서 렌더링
     markdown_report = render_report(
         analysis_data,
         generated_report
     )
 
-    print("[4/5] Report rendered.")
+    print("[5/6] Report rendered.")
 
-    # 5. 결과 저장
+    # 6. 결과 저장
     save_json(
         OUTPUT_DIR / f"report_{report_date}.json",
         generated_report
@@ -93,7 +121,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("[5/5] Report saved.")
+    print("[6/6] Report saved.")
     print(f"Report path: {report_path}")
 
     print("\n--- Generation Metadata ---")

@@ -1,4 +1,19 @@
+from typing import Literal, Final
+
 from pydantic import BaseModel, Field
+
+class FinancialClaims(BaseModel):
+    """LLM이 입력 데이터를 기반으로 내린 금융 판단 검증"""
+
+    portfolio_direction: Literal["positive", "negative", "neutral"] = Field(description="포트폴리오 일일 수익률의 방향")
+
+    benchmark_relation: Literal["outperform", "underperform", "equal"] = Field(description="벤치마크 대비 포트폴리오 성과")
+
+    top_positive_contributor_code: str | None = Field(description="최대 양의 수익률 기여 종목 코드. 없으면 null")
+
+    top_negative_contributor_code: str | None = Field(description="최대 음의 수익률 기여 종목 코드. 없으면 null")
+
+    mentioned_stock_codes: list[str] | None = Field(description="분석 문장에서 언급한 모든 종목의 종목 코드")
 
 class DailyReportAnalysis(BaseModel):
     """LLM이 생성하는 일일 운용보고서 분석 결과."""
@@ -16,3 +31,5 @@ class DailyReportAnalysis(BaseModel):
     monitoring_points: list[str] = Field(description="다음 거래일에 확인해야 할 주요 항목")
 
     data_limitations: list[str] = Field(description="입력 데이터의 한계 및 분석 시 유의사항")
+
+    financial_claims: FinancialClaims = Field(description="정합성 검증을 위한 구조화된 금융 판단")

@@ -9,7 +9,8 @@ def render_report(analysis_data: dict, generated_report: dict) -> str:
     lines = [
         "# 일일 운용보고서",
         "",
-        "> 테스트 목적의 가상 데이터를 기반으로 작성된 보고서입니다.",
+        "> 가상 데이터를 기반으로 작성된 검토용 보고서입니다. "
+        "자연어 분석 내용에 대한 검토가 필요합니다.",
         "",
         f"- 기준일: {analysis_data['report_date']}",
         f"- 포트폴리오: {analysis_data['portfolio_name']}",
@@ -96,5 +97,27 @@ def render_report(analysis_data: dict, generated_report: dict) -> str:
         f"- 출력 토큰: {metadata['output_tokens']}",
         f"- 전체 토큰: {metadata['total_tokens']}"
     ])
+
+    validation = generated_report["validation"]
+
+    lines.extend([
+        "",
+        "## 보고서 검증 결과",
+        "",
+        "- 검증 범위: 출력 스키마 및 구조화된 금융 판단",
+        f"- 통과 항목: {validation['passed_checks']}/"
+        f"{validation['total_checks']}",
+        "- 보고서 상태: 자동 검증 통과 / 자연어 검토 필요",
+        "",
+        "| 검증 항목 | 결과 |",
+        "|---|---|"
+    ])
+
+    for check in validation["checks"]:
+        status = "PASS" if check["passed"] else "FAIL"
+
+        lines.append(
+            f"| {check['name']} | {status} |"
+        )
 
     return "\n".join(lines)
