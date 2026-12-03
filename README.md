@@ -1,4 +1,3 @@
-
 # AI Daily Investment Report
 
 LLM 기반 자산운용 일일 보고서 자동 생성 시스템
@@ -11,72 +10,39 @@ LLM 기반 자산운용 일일 보고서 자동 생성 시스템
 
 ## 1. Project Overview
 
-자산운용 업무에서 반복적으로 수행하는 시장 데이터 수집, 포트폴리오 성과 분석, 금융 뉴스 분석 및 일일 운용보고서 작성을 자동화하는 프로젝트입니다.
+한국투자증권 Open API와 Tavily API로 수집한 금융 데이터를 분석하고, OpenAI API를 활용해 일일 운용보고서를 생성하는 프로젝트입니다. 금융 지표 계산과 LLM의 자연어 생성을 분리하고, 단계별 정합성 검증을 통해 보고서 오류를 줄이도록 설계했습니다.
 
-한국투자증권 Open API와 Tavily API를 통해 금융 데이터를 수집하고, Python으로 산출한 분석 데이터를 OpenAI API에 전달하여 일일 운용보고서를 생성합니다.
-
-금융 업무에서 요구되는 데이터 정확성과 신뢰성을 고려하여 금융 지표 계산과 LLM의 자연어 생성을 분리하고, 단계별 데이터 정합성 검증을 수행하도록 설계했습니다.
-
-> 현재 개발 진행 중이며, 실제 시장 데이터를 활용한 모의 포트폴리오를 기반으로 합니다.
+> 개발 진행 중 · 실제 시장 데이터를 활용한 모의 포트폴리오 기반
 
 
 ## 2. System Architecture
 
 ```mermaid
 flowchart TD
-    subgraph A["01. Data Collection"]
-        direction LR
-        KIS["KIS Open API<br/>시장 데이터"]
-        PF["Portfolio<br/>모의 포트폴리오"]
-        NEWS["Tavily API<br/>금융 뉴스"]
-    end
-
-    subgraph B["02. Data Processing"]
-        direction TB
-        VAL["입력 데이터 검증"]
-        ANA["포트폴리오 성과 분석"]
-        VAL --> ANA
-    end
-
-    subgraph C["03. LLM Generation"]
-        direction TB
-        LLM["OpenAI Responses API"]
-        STR["Pydantic Structured Output"]
-        LLM --> STR
-    end
-
-    subgraph D["04. Report Validation"]
-        CHECK["금융 판단 및 뉴스 출처 검증"]
-    end
-
-    subgraph E["05. Report Output"]
-        direction LR
-        REPORT["Markdown / JSON<br/>담당자 최종 검토"]
-        REJECT["Rejected Report<br/>검증 실패 결과 저장"]
-    end
-
-    KIS --> VAL
-    PF --> VAL
-    ANA --> LLM
-    NEWS --> LLM
-    STR --> CHECK
-    CHECK -->|Pass| REPORT
-    CHECK -->|Fail| REJECT
-
+    KIS["KIS Open API<br/>시장 데이터"] --> DATA["입력 검증 및 포트폴리오 성과 분석"]
+    PF["모의 포트폴리오"] --> DATA
+    NEWS["Tavily API<br/>금융 뉴스 수집 및 전처리"] --> CTX["금융 분석 및 뉴스 데이터"]
+    DATA --> CTX
+    CTX --> LLM["OpenAI Responses API<br/>Pydantic Structured Outputs"]
+    LLM --> CHECK{"보고서 정합성 검증"}
+    CTX -.->|원본 데이터 대조| CHECK
+    CHECK -->|통과| REPORT["Markdown / JSON<br/>최종 검토 대기"]
+    CHECK -->|실패| REJECT["rejected.json<br/>검증 결과 기록"]
     classDef source fill:#f1f5f9,stroke:#94a3b8,color:#334155
     classDef process fill:#dbeafe,stroke:#60a5fa,color:#1e40af
     classDef llm fill:#ede9fe,stroke:#a78bfa,color:#5b21b6
     classDef validate fill:#fef3c7,stroke:#f59e0b,color:#92400e
     classDef success fill:#dcfce7,stroke:#22c55e,color:#166534
     classDef failure fill:#fee2e2,stroke:#f87171,color:#991b1b
-
     class KIS,PF,NEWS source
-    class VAL,ANA process
-    class LLM,STR llm
+    class DATA,CTX process
+    class LLM llm
     class CHECK validate
     class REPORT success
     class REJECT failure
 ```
+
+금융 수치는 Python에서 계산하고, LLM은 분석 및 보고서 작성에 활용합니다. 생성 결과는 원본 금융 지표 및 뉴스 출처와 대조합니다.
 
 ## 3. Key Features
 
@@ -208,7 +174,7 @@ python main.py --mode sample
 
 ### Live Mode
 
-실제 시장 데이터 및 금융 뉴스를 활용한 보고서 생성 모드입니다.
+실제 시장 데이터 및 금융 뉴스를 활용한 모의 운용보고서 생성 모드입니다. OpenAI, KIS, Tavily API 인증 정보가 필요합니다.
 
 ```bash
 # API 연결 확인
@@ -256,21 +222,11 @@ outputs/
             └── status.json
 ```
 
-검증 실패 시 `rejected.json`에 LLM 생성 결과와 검증 내역을 저장합니다.
+보고서 검증 실패 시 `rejected.json`에 LLM 생성 결과와 검증 내역을 저장합니다. 검증 통과 시 `status.json`에는 `validated_pending_review` 상태가 기록됩니다. 입력 검증 이후 실행 디렉터리가 생성되며, 이후 발생한 오류는 실행 상태에 기록됩니다.
 
 ## 8. Development Roadmap
 
-### Completed
-
-- [x] 한국투자증권 Open API 연동 및 인증 관리
-- [x] 모의 포트폴리오 구성 및 성과 분석
-- [x] Tavily API 기반 금융 뉴스 수집
-- [x] OpenAI API 기반 구조화된 보고서 생성
-- [x] 금융 데이터 및 LLM 출력 검증
-- [x] Markdown / JSON 보고서 생성 및 실행 이력 관리
-- [x] 주요 모듈 단위 테스트 작성
-
-### Planned
+현재 구현 기능은 [Key Features](#3-key-features)를 참고하세요. 향후 개발 계획은 다음과 같습니다.
 
 - [ ] LLM 보고서 품질 평가 및 개선
 - [ ] 포트폴리오 리스크 분석 고도화
@@ -285,8 +241,8 @@ outputs/
 
 본 프로젝트는 금융 데이터 처리 및 LLM 기반 업무 자동화 기술을 연구하기 위한 개인 프로젝트입니다.
 
-현재 실제 계좌 연동, 주문 및 기업행위 등을 반영한 운용 기능은 지원하지 않습니다. 자동 검증은 LLM이 생성한 모든 자연어 문장의 정확성을 보장하지 않으며, 생성된 보고서는 사람의 검토가 필요합니다.
+현재 실제 계좌 연동 및 주문 기능은 지원하지 않으며, 배당·거래비용·기업행위 등을 반영한 성과 분석은 추가 구현이 필요합니다. 자동 검증은 LLM이 생성한 모든 자연어 문장의 정확성을 보장하지 않으며, 생성된 보고서는 사람의 검토가 필요합니다.
 
 ## License
 
-MIT License
+[MIT License](LICENSE)
