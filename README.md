@@ -24,27 +24,58 @@ LLM 기반 자산운용 일일 보고서 자동 생성 시스템
 
 ```mermaid
 flowchart TD
-    A["KIS Open API"] --> D["Market Data"]
-    B["Portfolio Configuration"] --> E["Simulated Portfolio"]
-    C["Tavily API"] --> F["Financial News"]
+    subgraph A["01. Data Collection"]
+        direction LR
+        KIS["KIS Open API<br/>시장 데이터"]
+        PF["Portfolio<br/>모의 포트폴리오"]
+        NEWS["Tavily API<br/>금융 뉴스"]
+    end
 
-    D --> G["Input Validation"]
-    E --> G
+    subgraph B["02. Data Processing"]
+        direction TB
+        VAL["입력 데이터 검증"]
+        ANA["포트폴리오 성과 분석"]
+        VAL --> ANA
+    end
 
-    G --> H["Portfolio Analytics"]
-    H --> I["Analysis Context"]
-    F --> I
+    subgraph C["03. LLM Generation"]
+        direction TB
+        LLM["OpenAI Responses API"]
+        STR["Pydantic Structured Output"]
+        LLM --> STR
+    end
 
-    I --> J["OpenAI Responses API"]
-    J --> K["Pydantic Structured Output"]
-    K --> L["Report Validation"]
-    H --> L
+    subgraph D["04. Report Validation"]
+        CHECK["금융 판단 및 뉴스 출처 검증"]
+    end
 
-    L --> M{"Validation Passed?"}
-    M -->|Yes| N["Markdown / JSON Report"]
-    M -->|No| O["Rejected Report"]
+    subgraph E["05. Report Output"]
+        direction LR
+        REPORT["Markdown / JSON<br/>담당자 최종 검토"]
+        REJECT["Rejected Report<br/>검증 실패 결과 저장"]
+    end
 
-    N --> P["Human Review"]
+    KIS --> VAL
+    PF --> VAL
+    ANA --> LLM
+    NEWS --> LLM
+    STR --> CHECK
+    CHECK -->|Pass| REPORT
+    CHECK -->|Fail| REJECT
+
+    classDef source fill:#f1f5f9,stroke:#94a3b8,color:#334155
+    classDef process fill:#dbeafe,stroke:#60a5fa,color:#1e40af
+    classDef llm fill:#ede9fe,stroke:#a78bfa,color:#5b21b6
+    classDef validate fill:#fef3c7,stroke:#f59e0b,color:#92400e
+    classDef success fill:#dcfce7,stroke:#22c55e,color:#166534
+    classDef failure fill:#fee2e2,stroke:#f87171,color:#991b1b
+
+    class KIS,PF,NEWS source
+    class VAL,ANA process
+    class LLM,STR llm
+    class CHECK validate
+    class REPORT success
+    class REJECT failure
 ```
 
 ## 3. Key Features
