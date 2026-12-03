@@ -1,0 +1,33 @@
+
+{
+  "report_date": "2026-12-01",
+  "provider": "Sample Data",
+  "is_simulated": true,
+  "article_count": 3,
+  "articles": [
+    {
+      "news_id": "sample_news_001",
+      "title": "반도체 기업의 신규 설비 투자 계획 발표",
+      "url": "https://example.com/news/001",
+      "observed_at": "2026-12-01T01:00:00+00:00",
+      "provider": "Sample Data",
+      "matched_targets": ["005930", "000660"]
+    },
+    {
+      "news_id": "sample_news_002",
+      "title": "국내 증시에서 대형주 강세",
+      "url": "https://example.com/news/002",
+      "observed_at": "2026-12-01T03:00:00+00:00",
+      "provider": "Sample Data",
+      "matched_targets": ["market"]
+    },
+    {
+      "news_id": "sample_news_003",
+      "title": "인터넷 플랫폼 산업의 경쟁 심화 전망",
+      "url": "https://example.com/news/003",
+      "observed_at": "2026-12-01T04:00:00+00:00",
+      "provider": "Sample Data",
+      "matched_targets": ["035420"]
+    }
+  ]
+}
