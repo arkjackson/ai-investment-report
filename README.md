@@ -24,42 +24,27 @@ LLM 기반 자산운용 일일 보고서 자동 생성 시스템
 
 ```mermaid
 flowchart TD
-    A["KIS Open API<br/>시장 데이터"]
-    B["Simulated Portfolio<br/>모의 포트폴리오"]
-    C["Tavily API<br/>금융 뉴스"]
+    A["KIS Open API"] --> D["Market Data"]
+    B["Portfolio Configuration"] --> E["Simulated Portfolio"]
+    C["Tavily API"] --> F["Financial News"]
 
-    A --> D
-    B --> D
+    D --> G["Input Validation"]
+    E --> G
 
-    D["Data Processing<br/>입력 검증 및 포트폴리오 분석"]
+    G --> H["Portfolio Analytics"]
+    H --> I["Analysis Context"]
+    F --> I
 
-    D --> E
-    C --> E
+    I --> J["OpenAI Responses API"]
+    J --> K["Pydantic Structured Output"]
+    K --> L["Report Validation"]
+    H --> L
 
-    E["LLM Report Generation<br/>OpenAI API + Pydantic"]
+    L --> M{"Validation Passed?"}
+    M -->|Yes| N["Markdown / JSON Report"]
+    M -->|No| O["Rejected Report"]
 
-    E --> F
-    D -.-> F
-    C -.-> F
-
-    F{"Report Validation<br/>금융 데이터 및 뉴스 출처 검증"}
-
-    F -->|Pass| G["Markdown / JSON Report<br/>최종 검토용 보고서"]
-    F -->|Fail| H["Rejected Report<br/>검증 실패 결과 저장"]
-
-    classDef source fill:#f1f5f9,stroke:#94a3b8,color:#334155
-    classDef process fill:#dbeafe,stroke:#60a5fa,color:#1e40af
-    classDef llm fill:#ede9fe,stroke:#a78bfa,color:#5b21b6
-    classDef validation fill:#fef3c7,stroke:#f59e0b,color:#92400e
-    classDef success fill:#dcfce7,stroke:#22c55e,color:#166534
-    classDef failure fill:#fee2e2,stroke:#f87171,color:#991b1b
-
-    class A,B,C source
-    class D process
-    class E llm
-    class F validation
-    class G success
-    class H failure
+    N --> P["Human Review"]
 ```
 
 ## 3. Key Features
