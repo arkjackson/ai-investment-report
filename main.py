@@ -14,8 +14,12 @@ from app.pipeline.input_validator import validate_inputs
 from app.llm.generator import generate_report
 from app.reports.renderer import render_report
 from app.reports.validator import validate_report
+from app.collectors.news.tavily import TavilyNewsCollector
+from app.pipeline.data_loader import load_json
+
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
 OUTPUT_DIR = BASE_DIR / "outputs"
 
 def save_json(file_path: Path, data: dict) -> None:
@@ -42,6 +46,41 @@ def validate_analysis(result: dict) -> None:
     # 투자 비중 합계 검증
     if not math.isclose(sum(h["weight_pct"] for h in holdings) + summary["cash_weight_pct"],100.0):
         raise ValueError("Portfolio weight mismatch.")
+
+
+
+def load_news_data(mode: str, portfolio: dict, market_data: dict) -> dict:
+
+    if mode == "sample":
+
+        news_data = load_json(DATA_DIR / "sample_news.json")
+
+        news_data["status"] = "success"
+        news_data["failed_targets"] = []
+
+        return news_data
+
+    queries = load_json(DATA_DIR / "news_queries.json")
+
+    stock_codes = [holding["stock_code"] for holding in portfolio["holdings"]]
+
+    previous_date = date.fromisoformat(market_data["previous_trading_date"])
+
+    report_date = date.fromisoformat(market_data["report_date"])
+
+    collector = TavilyNewsCollector()
+
+    try:
+        return collector.collect(
+            queries=queries,
+            stock_codes=stock_codes,
+            previous_date=previous_date,
+            report_date=report_date
+        )
+
+    finally:
+        collector.close()
+
 
 def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
     """일일 운용 보고서 생성 파이프라인"""
@@ -98,6 +137,27 @@ def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
 
         validate_analysis(analysis_data)
 
+        # 금융 뉴스 수집
+        news_data = load_news_data(mode, portfolio, market_data)
+
+        if news_data["report_date"] != report_date:
+            raise ValueError("News report date mismatch.")
+
+        if news_data["is_simulated"] is not (mode == "sample"):
+            raise ValueError("News data type mismatch.")
+
+        if news_data["article_count"] != len(news_data["articles"]):
+            raise ValueError("News article count mismatch.")
+
+        analysis_data["news_data"] = news_data
+
+        save_json(run_dir / "news.json", news_data)
+
+        print(
+            f"[NEWS] Status: {news_data['status']}, "
+            f"Articles: {news_data['article_count']}"
+        )
+
         analysis_data["data_context"] = {
             "mode": mode,
             "market_is_simulated": market_data["is_simulated"],
@@ -124,7 +184,8 @@ def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
         if not validation_result["passed"]:
             save_json(run_dir / "rejected.json", generated_report)
 
-            raise RuntimeError("Report validation failed.")
+            failures = [check["detail"] for check in validation_result["checks"] if not check["passed"]]
+            raise RuntimeError("Report validation failed. " + " / ".join(failures))
 
         print(
             "[5/7] Report validation passed. "

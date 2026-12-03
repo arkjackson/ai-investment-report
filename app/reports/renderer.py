@@ -1,3 +1,114 @@
+
+def render_news_section(analysis_data: dict, generated_report: dict) -> list[str]:
+
+    news_data = analysis_data["news_data"]
+
+    insights = generated_report["report"]["news_insights"]
+
+    status = news_data.get("status", "success")
+
+    articles = {article["news_id"]: article for article in news_data["articles"]}
+
+    status_labels = {
+        "success": "정상 수집",
+        "partial": "부분 수집",
+        "empty": "유효 기사 없음",
+        "failed": "수집 실패"
+    }
+
+    lines = [
+        "",
+        "## 주요 금융 뉴스 및 관련 이슈",
+        "",
+        f"- 데이터 출처: {news_data['provider']}",
+        f"- 수집 상태: {status_labels[status]}",
+        f"- 수집 기사 수: {news_data['article_count']}",
+        "- 분석 범위: 뉴스 제목 및 검색 결과 텍스트",
+        ""
+    ]
+
+    if status in {"partial", "failed"}:
+        failed_targets = news_data.get("failed_targets", [])
+
+        lines.append("- 뉴스 수집 실패 대상: " + ", ".join(failed_targets))
+
+        lines.append("")
+
+    if status == "failed":
+        lines.append(
+            "뉴스 API 수집 실패로 뉴스 기반 분석은 "
+            "수행하지 않았습니다."
+        )
+
+        return lines
+
+    if not insights:
+        lines.append(
+            "확보된 데이터에서 보고서에 활용할 "
+            "주요 뉴스 분석 결과가 없습니다."
+        )
+
+        return lines
+
+    for index, insight in enumerate(insights, 1):
+        lines.extend([
+            "",
+            f"### {index}. {insight['topic']}",
+            "",
+            f"- 주요 내용: {insight['summary']}",
+            (
+                "- 잠재적 영향: "
+                + insight["potential_impact"]
+            ),
+            "",
+            "**참고 기사**"
+        ])
+
+        for news_id in insight["source_news_ids"]:
+            article = articles[news_id]
+
+            title = article["title"]
+
+            title = title.replace("[", "\\[")
+            title = title.replace("]", "\\]")
+
+            url = article["url"]
+
+            safe_url = (
+                url.replace(" ", "%20")
+                .replace("(", "%28")
+                .replace(")", "%29")
+            )
+
+            lines.append(f"- [{title}]({safe_url})")
+
+            published_at = article.get("published_at")
+
+            if published_at:
+                lines.append(
+                    f"  - 발행·갱신 추정 시각: "
+                    f"{published_at}"
+                )
+
+    lines.extend([
+        "",
+        "뉴스와 주가 움직임의 인과관계는 "
+        "확인된 사실이 아닐 수 있습니다."
+    ])
+
+    if news_data["provider"] == "Tavily":
+        lines.extend([
+            "",
+            "- 검색 데이터 공급원: "
+            "[Tavily](https://www.tavily.com/)",
+            "- 기사 시각은 공급원의 추정값이며 "
+            "최초 발행 시각과 다를 수 있습니다."
+        ])
+
+    return lines
+
+
+
 def render_report(analysis_data: dict, generated_report: dict) -> str:
     """정량 데이터와 LLM 분석 결과를 Markdown으로 변환"""
 
@@ -95,6 +206,13 @@ def render_report(analysis_data: dict, generated_report: dict) -> str:
         ("7. 다음 거래일 모니터링 항목", "monitoring_points"),
         ("8. 데이터 및 분석의 한계", "data_limitations")
     ]
+
+    lines.extend(
+        render_news_section(
+            analysis_data,
+            generated_report
+        )
+    )
 
     for title, key in sections:
         lines.extend(["", f"## {title}", ""])
