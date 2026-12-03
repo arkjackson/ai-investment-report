@@ -22,61 +22,7 @@ LLM 기반 자산운용 일일 보고서 자동 생성 시스템
 
 ## 2. System Architecture
 
-```mermaid
-flowchart TD
-    subgraph A["01. Data Collection"]
-        direction LR
-        KIS["KIS Open API<br/>시장 데이터"]
-        PF["Portfolio<br/>모의 포트폴리오"]
-        NEWS["Tavily API<br/>금융 뉴스"]
-    end
-
-    subgraph B["02. Data Processing"]
-        direction TB
-        VAL["입력 데이터 검증"]
-        ANA["포트폴리오 성과 분석"]
-        VAL --> ANA
-    end
-
-    subgraph C["03. LLM Generation"]
-        direction TB
-        LLM["OpenAI Responses API"]
-        STR["Pydantic Structured Output"]
-        LLM --> STR
-    end
-
-    subgraph D["04. Report Validation"]
-        CHECK["금융 판단 및 뉴스 출처 검증"]
-    end
-
-    subgraph E["05. Report Output"]
-        direction LR
-        REPORT["Markdown / JSON<br/>담당자 최종 검토"]
-        REJECT["Rejected Report<br/>검증 실패 결과 저장"]
-    end
-
-    KIS --> VAL
-    PF --> VAL
-    ANA --> LLM
-    NEWS --> LLM
-    STR --> CHECK
-    CHECK -->|Pass| REPORT
-    CHECK -->|Fail| REJECT
-
-    classDef source fill:#f1f5f9,stroke:#94a3b8,color:#334155
-    classDef process fill:#dbeafe,stroke:#60a5fa,color:#1e40af
-    classDef llm fill:#ede9fe,stroke:#a78bfa,color:#5b21b6
-    classDef validate fill:#fef3c7,stroke:#f59e0b,color:#92400e
-    classDef success fill:#dcfce7,stroke:#22c55e,color:#166534
-    classDef failure fill:#fee2e2,stroke:#f87171,color:#991b1b
-
-    class KIS,PF,NEWS source
-    class VAL,ANA process
-    class LLM,STR llm
-    class CHECK validate
-    class REPORT success
-    class REJECT failure
-```
+![System Architecture](docs/architecture.svg)
 
 ## 3. Key Features
 
