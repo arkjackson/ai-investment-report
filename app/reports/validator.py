@@ -1,4 +1,5 @@
 import math
+import re
 from pydantic import ValidationError
 
 from app.llm.schemas import DailyReportAnalysis
@@ -149,6 +150,13 @@ def validate_report(analysis_data: dict, generated_report: dict) -> dict:
         f"Invalid stock codes: {sorted(invalid_codes)}"
     )
 
+    checks.extend(
+        validate_news_insights(
+            analysis_data,
+            generated_report
+        )
+    )
+
     passed_count = sum(check["passed"] for check in checks)
 
     return {
@@ -158,3 +166,122 @@ def validate_report(analysis_data: dict, generated_report: dict) -> dict:
         "failed_checks": len(checks) - passed_count,
         "checks": checks
     }
+
+
+def validate_news_insights(
+    analysis_data: dict,
+    generated_report: dict
+) -> list[dict]:
+    """LLM 뉴스 분석의 출처 ID와 종목 코드를 검증한다."""
+
+    news_data = analysis_data.get(
+        "news_data", {}
+    )
+
+    articles = {
+        article["news_id"]: article
+        for article in news_data.get("articles", [])
+    }
+
+    valid_stock_codes = {
+        holding["stock_code"]
+        for holding in analysis_data["holdings"]
+    }
+
+    insights = generated_report["report"].get(
+        "news_insights", []
+    )
+
+    checks = []
+
+    invalid_news_ids = set()
+    invalid_stock_codes = set()
+    if articles and news_data.get("status") in {"success", "partial"} and not insights:
+        explained_ids = set()
+        for limitation in generated_report["report"]["data_limitations"]:
+            reason = re.fullmatch(r"뉴스 제외 \[([^\]]+)\]\s*(광고|무관|근거 부족)\s*[:：]\s*(.+)", limitation.strip())
+            if reason and reason.group(3).strip():
+                explained_ids.update(item.strip() for item in reason.group(1).split(","))
+        explained = explained_ids == set(articles)
+        checks.append({
+            "name": "empty_news_insights_explained",
+            "passed": explained,
+            "detail": "모든 기사에 제외 사유가 기록됨." if explained else "뉴스 분석 재검토 필요: 빈 결과의 기사별 제외 근거를 확인하세요."
+        })
+
+    missing_sources = 0
+    unrelated_stock_codes = set()
+
+    for insight in insights:
+
+        source_ids = set(
+            insight["source_news_ids"]
+        )
+
+        stock_codes = set(
+            insight["related_stock_codes"]
+        )
+
+        if not source_ids:
+            missing_sources += 1
+
+        invalid_news_ids.update(
+            source_ids - set(articles)
+        )
+
+        invalid_stock_codes.update(
+            stock_codes - valid_stock_codes
+        )
+
+        matched_targets = set()
+
+        for news_id in source_ids:
+
+            if news_id in articles:
+                matched_targets.update(
+                    articles[news_id]["matched_targets"]
+                )
+
+        if "market" not in matched_targets:
+
+            unrelated_stock_codes.update(
+                stock_codes - matched_targets
+            )
+
+    checks.append({
+        "name": "news_source_ids",
+        "passed": not invalid_news_ids,
+        "detail": (
+            f"Invalid news IDs: "
+            f"{sorted(invalid_news_ids)}"
+        )
+    })
+
+    checks.append({
+        "name": "news_source_required",
+        "passed": missing_sources == 0,
+        "detail": (
+            f"Insights without sources: "
+            f"{missing_sources}"
+        )
+    })
+
+    checks.append({
+        "name": "news_related_stock_codes",
+        "passed": not invalid_stock_codes,
+        "detail": (
+            f"Invalid stock codes: "
+            f"{sorted(invalid_stock_codes)}"
+        )
+    })
+
+    checks.append({
+        "name": "news_target_consistency",
+        "passed": not unrelated_stock_codes,
+        "detail": (
+            f"Unmatched stock codes: "
+            f"{sorted(unrelated_stock_codes)}"
+        )
+    })
+
+    return checks
