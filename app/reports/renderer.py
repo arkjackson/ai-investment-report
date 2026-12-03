@@ -1,6 +1,21 @@
 def render_report(analysis_data: dict, generated_report: dict) -> str:
     """정량 데이터와 LLM 분석 결과를 Markdown으로 변환"""
 
+    context = analysis_data["data_context"]
+
+    market_description = (
+        "가상 시장 데이터"
+        if context["market_is_simulated"]
+        else "실제 시장 데이터"
+    )
+
+    disclaimer = (
+        f"> {market_description}를 기반으로 한 "
+        "모의 포트폴리오 운용보고서입니다. "
+        "실제 투자 실적이 아니며 자연어 분석에 대한 "
+        "검토가 필요합니다."
+    )
+
     summary = analysis_data["summary"]
     holdings = analysis_data["holdings"]
     report = generated_report["report"]
@@ -9,12 +24,14 @@ def render_report(analysis_data: dict, generated_report: dict) -> str:
     lines = [
         "# 일일 운용보고서",
         "",
-        "> 가상 데이터를 기반으로 작성된 검토용 보고서입니다. "
-        "자연어 분석 내용에 대한 검토가 필요합니다.",
+        disclaimer,
         "",
         f"- 기준일: {analysis_data['report_date']}",
         f"- 포트폴리오: {analysis_data['portfolio_name']}",
         f"- 벤치마크: {summary['benchmark']}",
+        f"- 실행 모드: {context['mode']}",
+        f"- 시장 데이터 출처: {context['market_data_source']}",
+        f"- 포트폴리오 유형: 모의 운용",
         "",
         "## 1. 핵심 요약",
         "",

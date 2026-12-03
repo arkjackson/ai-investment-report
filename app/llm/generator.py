@@ -16,8 +16,11 @@ def generate_report(analysis_data: dict) -> dict:
     model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
     user_prompt = (
-        "다음은 가상의 포트폴리오 및 시장 분석 데이터입니다.\n"
-        "제공된 데이터를 바탕으로 일일 운용보고서를 작성하세요.\n\n"
+        "다음은 포트폴리오 및 시장 분석 데이터입니다.\n"
+        "data_context를 확인하여 실제 시장 데이터와 "
+        "모의 운용 데이터를 구분하세요.\n"
+        "제공된 데이터를 바탕으로 일일 운용보고서를 "
+        "작성하세요.\n\n"
         + json.dumps(analysis_data, ensure_ascii=False, indent=2)
     )
 
