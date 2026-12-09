@@ -181,6 +181,11 @@ def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
 
         generated_report["validation"] = (validation_result)
 
+        save_json(
+            run_dir / "validation.json",
+            validation_result
+        )
+
         if not validation_result["passed"]:
             save_json(run_dir / "rejected.json", generated_report)
 
