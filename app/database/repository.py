@@ -1,6 +1,7 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
+from requests import session
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -221,6 +222,60 @@ def save_report(session: Session, run_id: str, generated_report: dict, markdown_
         for news_id in sorted(referenced_news_ids)
     ])
 
+def create_running_run(
+    session: Session,
+    run_id: str,
+    mode: str,
+    report_date: date | None,
+    started_at: datetime
+) -> None:
+    """보고서 생성 작업의 시작 상태 기록"""
+    session.add(
+        ReportRun(
+            run_id=run_id,
+            portfolio_id=None,
+            mode=mode,
+            report_date=report_date,
+            status="running",
+            started_at=started_at,
+            finished_at=None,
+            error_type=None
+        )
+    )
+
+    session.flush()
+
+def mark_run_failed(
+    session: Session,
+    run_id: str,
+    error_type: str
+) -> bool:
+    """진행 중인 실행을 실패 상태로 변경"""
+    run = session.get(
+        ReportRun,
+        run_id,
+        with_for_update=True,
+        populate_existing=True
+    )
+
+    if run is None:
+        raise ValueError("Report run not found.")
+
+    if run.status != "running":
+        return False
+
+    run.status = "failed"
+
+    run.error_type = error_type[:100]
+
+    run.finished_at = datetime.now(timezone.utc)
+
+    session.flush()
+
+    return True
+
+
+
 # 8. 전체 실행 결과 저장
 def save_completed_run(
     session: Session,
@@ -230,7 +285,10 @@ def save_completed_run(
     analysis_data: dict,
     news_data: dict,
     generated_report: dict,
-    markdown_report: str
+    markdown_report: str,
+    *,
+    finalize_running: bool = False,
+    retry_failed_persistence: bool = False
 ) -> bool:
     run_id = status["run_id"]
 
@@ -269,36 +327,103 @@ def save_completed_run(
     if finished_at < started_at:
         raise ValueError("Invalid execution timestamps.")
 
-    # 실행 ID를 먼저 확보하여 중복 저장 방지
-    stmt = insert(ReportRun).values(
-        run_id=run_id,
-        portfolio_id=None,
-        mode=status["mode"],
-        report_date=to_date(report_date),
-        status=status["status"],
-        started_at=started_at,
-        finished_at=finished_at,
-        error_type=status.get("error_type")
-    )
+    report_date_value = to_date(report_date)
 
-    stmt = stmt.on_conflict_do_nothing(index_elements=[ReportRun.run_id]).returning(ReportRun.run_id)
+    if finalize_running:
+        # 이미 등록된 실행 이력 조회 및 잠금
+        existing = session.get(
+            ReportRun,
+            run_id,
+            with_for_update=True,
+            populate_existing=True
+        )
 
-    inserted_id = session.execute(stmt).scalar_one_or_none()
+        if existing is None:
+            raise ValueError("Running report not found.")
 
-    if inserted_id is None:
+    else:
+        # 기존 JSON 보고서의 독립적인 DB 저장
+        stmt = insert(ReportRun).values(
+            run_id=run_id,
+            portfolio_id=None,
+            mode=status["mode"],
+            report_date=report_date_value,
+            status=status["status"],
+            started_at=started_at,
+            finished_at=finished_at,
+            error_type=status.get("error_type")
+        )
 
-        existing = session.get(ReportRun, run_id)
+        stmt = stmt.on_conflict_do_nothing(index_elements=[ReportRun.run_id]).returning(ReportRun.run_id)
 
+        inserted_id = session.execute(stmt).scalar_one_or_none()
+
+        existing = None
+
+        if inserted_id is None:
+
+            existing = session.get(
+                ReportRun,
+                run_id,
+                with_for_update=True,
+                populate_existing=True
+            )
+
+            if existing is None:
+                raise ValueError("Conflicting run not found.")
+
+    if existing is not None:
+        # 이미 완료된 실행은 중복 저장하지 않음
+        if existing.status == "validated_pending_review":
+            if (
+                existing.mode != status["mode"]
+                or existing.report_date != report_date_value
+                or existing.portfolio_id != portfolio["portfolio_id"]
+                or session.get(Report, run_id) is None
+            ):
+                raise ValueError("Conflicting existing run.")
+
+            return False
+
+        # 실행 중인 작업의 최종 저장
+        can_finalize = (finalize_running and existing.status == "running")
+
+        # DB 저장 실패에 대한 명시적인 재시도
+        can_retry = (
+            retry_failed_persistence
+            and existing.status == "failed"
+            and (existing.error_type or "").startswith(
+                "Persistence:"
+            )
+        )
+
+        if not (can_finalize or can_retry):
+            raise ValueError("Invalid run status transition.")
+
+        # 기존 실행 정보와 최종 데이터 일치 여부 확인
         if (
-            existing.status != status["status"]
-            or existing.mode != status["mode"]
-            or existing.report_date != to_date(report_date)
-            or existing.portfolio_id != portfolio["portfolio_id"]
-            or session.get(Report, run_id) is None
+            existing.mode != status["mode"]
+            or existing.report_date not in (
+                None, report_date_value
+            )
+            or existing.started_at != started_at
+            or existing.portfolio_id not in (
+                None, portfolio["portfolio_id"]
+            )
         ):
-            raise ValueError("Conflicting existing run.")
+            raise ValueError("Run metadata mismatch.")
 
-        return False
+        if session.get(Report, run_id) is not None:
+            raise ValueError("Report already exists.")
+
+        existing.report_date = report_date_value
+
+        existing.status = "validated_pending_review"
+
+        existing.finished_at = max(finished_at, datetime.now(timezone.utc))
+
+        existing.error_type = None
+
 
     # 부모 테이블 저장
     save_portfolio(session, portfolio)

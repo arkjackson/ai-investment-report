@@ -1,4 +1,4 @@
-
+import sys
 import argparse
 from datetime import date, datetime, timezone
 import json
@@ -17,6 +17,18 @@ from app.reports.validator import validate_report
 from app.collectors.news.tavily import TavilyNewsCollector
 from app.pipeline.data_loader import load_json
 
+from app.database.connection import (
+    get_engine,
+    create_session_factory
+)
+
+from app.database.repository import (
+    create_running_run,
+    mark_run_failed,
+    save_completed_run
+)
+
+from app.pipeline.run_artifacts import load_run_data
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -82,7 +94,12 @@ def load_news_data(mode: str, portfolio: dict, market_data: dict) -> dict:
         collector.close()
 
 
-def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
+def generate_report_run(
+    mode: str,
+    requested_date: date | None,
+    run_id: str,
+    started_at: datetime
+) -> Path:
     """일일 운용 보고서 생성 파이프라인"""
 
     # 1. 데이터 로딩 및 수집
@@ -107,9 +124,6 @@ def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
 
     report_date = market_data["report_date"]
 
-    # 실행별 고유 ID 생성
-    run_id = uuid4().hex
-
     run_dir = OUTPUT_DIR / mode / report_date / run_id
 
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -119,9 +133,7 @@ def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
         "mode": mode,
         "report_date": report_date,
         "status": "running",
-        "started_at": datetime.now(
-            timezone.utc
-        ).isoformat()
+        "started_at": started_at.isoformat()
     }
 
     save_json(run_dir / "status.json", status)
@@ -228,6 +240,108 @@ def run_pipeline(mode: str, requested_date: date | None = None) -> Path:
 
         save_json(run_dir / "status.json", status)
 
+def run_pipeline(
+    mode: str,
+    requested_date: date | None = None
+) -> Path:
+    """보고서 생성과 DB 저장을 통합 관리한다."""
+
+    if mode not in {"sample", "live"}:
+        raise ValueError("Invalid execution mode.")
+
+    if mode == "live" and requested_date is None:
+        raise ValueError("Report date is required.")
+
+    if mode == "sample" and requested_date is not None:
+        raise ValueError("Invalid sample report date.")
+
+    run_id = uuid4().hex
+
+    started_at = datetime.now(timezone.utc)
+
+    engine = get_engine()
+
+    session_factory = create_session_factory(engine)
+
+    try:
+        # Transaction 1: 실행 시작 기록
+        with session_factory.begin() as session:
+            create_running_run(
+                session=session,
+                run_id=run_id,
+                mode=mode,
+                report_date=requested_date,
+                started_at=started_at
+            )
+
+        print(f"[DB] Run started: {run_id}")
+
+        stage = "Generation"
+
+        try:
+            # DB 트랜잭션 없이 보고서 생성
+            report_path = generate_report_run(
+                mode=mode,
+                requested_date=requested_date,
+                run_id=run_id,
+                started_at=started_at
+            )
+
+            stage = "Persistence"
+
+            run_data = load_run_data(report_path.parent)
+
+            if run_data["status"]["run_id"] != run_id:
+                raise ValueError("Run ID mismatch.")
+
+            # Transaction 2: 전체 결과 저장
+            with session_factory.begin() as session:
+                inserted = save_completed_run(
+                    session,
+                    **run_data,
+                    finalize_running=True
+                )
+
+            if inserted:
+                print("[DB] Report saved successfully.")
+            else:
+                print("[DB] Report already exists.")
+
+            return report_path
+
+        except Exception as error:
+            # 별도 Transaction: 실패 상태 기록
+            try:
+                with session_factory.begin() as session:
+                    updated = mark_run_failed(
+                        session=session,
+                        run_id=run_id,
+                        error_type=(
+                            f"{stage}:"
+                            f"{type(error).__name__}"
+                        )
+                    )
+                if updated:
+                    print(f"[DB] Run failed: {run_id}")
+                else:
+                    print(
+                        "[DB] Run is no longer running. "
+                        "Check its current status.",
+                        file=sys.stderr
+                    )
+
+            except Exception as db_error:
+                print(
+                    "[DB ERROR] Failed to record run status: "
+                    f"{type(db_error).__name__}",
+                    file=sys.stderr
+                )
+
+            # 최초 오류를 다시 발생시킴
+            raise
+
+    finally:
+        engine.dispose()
 
 def main():
     load_dotenv(BASE_DIR / ".env")

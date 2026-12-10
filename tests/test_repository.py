@@ -20,6 +20,13 @@ from app.database.models import (
     Report
 )
 
+from app.database.repository import (
+    create_running_run,
+    mark_run_failed,
+    to_date,
+    to_datetime
+)
+
 from app.database.repository import save_completed_run
 
 from scripts.import_report_run import load_run_data
@@ -176,3 +183,161 @@ def test_transaction_rollback(
         assert session.get(
             Report, run_id
         ) is None
+
+
+def test_finalize_running_run(
+    session_factory,
+    run_data
+):
+
+    status = run_data["status"]
+
+    run_id = status["run_id"]
+
+    with session_factory() as session:
+
+        try:
+
+            create_running_run(
+                session=session,
+                run_id=run_id,
+                mode=status["mode"],
+                report_date=to_date(
+                    status["report_date"]
+                ),
+                started_at=to_datetime(
+                    status["started_at"]
+                )
+            )
+
+            run = session.get(
+                ReportRun, run_id
+            )
+
+            assert run.status == "running"
+
+            inserted = save_completed_run(
+                session,
+                **run_data,
+                finalize_running=True
+            )
+
+            assert inserted is True
+
+            assert run.status == (
+                "validated_pending_review"
+            )
+
+            assert session.get(
+                Report, run_id
+            ) is not None
+
+            # 완료된 실행을 실패 상태로 변경하면 안 됨
+            updated = mark_run_failed(
+                session,
+                run_id,
+                "Generation:RuntimeError"
+            )
+
+            assert updated is False
+
+        finally:
+
+            session.rollback()
+
+
+def test_failed_run_status(
+    session_factory,
+    run_data
+):
+
+    status = run_data["status"]
+
+    run_id = status["run_id"]
+
+    # Transaction 1: 실행 시작 확정
+    with session_factory.begin() as session:
+
+        create_running_run(
+            session=session,
+            run_id=run_id,
+            mode=status["mode"],
+            report_date=to_date(
+                status["report_date"]
+            ),
+            started_at=to_datetime(
+                status["started_at"]
+            )
+        )
+
+    try:
+
+        # CHECK 제약조건 위반 유도
+        run_data["portfolio"]["holdings"][0][
+            "quantity"
+        ] = -100
+
+        # Transaction 2: 최종 저장 실패
+        with pytest.raises(IntegrityError):
+
+            with session_factory.begin() as session:
+
+                save_completed_run(
+                    session,
+                    **run_data,
+                    finalize_running=True
+                )
+
+        # 최종 저장 트랜잭션 롤백 확인
+        with session_factory() as session:
+
+            run = session.get(
+                ReportRun, run_id
+            )
+
+            assert run.status == "running"
+
+            assert session.get(
+                Report, run_id
+            ) is None
+
+            assert session.get(
+                DailyValuation, run_id
+            ) is None
+
+        # Transaction 3: 실패 상태 기록
+        with session_factory.begin() as session:
+
+            updated = mark_run_failed(
+                session,
+                run_id,
+                "Persistence:IntegrityError"
+            )
+
+            assert updated is True
+
+        with session_factory() as session:
+
+            run = session.get(
+                ReportRun, run_id
+            )
+
+            assert run.status == "failed"
+
+            assert run.error_type == (
+                "Persistence:IntegrityError"
+            )
+
+            assert run.finished_at is not None
+
+    finally:
+
+        # 테스트용 실행 이력만 삭제
+        with session_factory.begin() as session:
+
+            run = session.get(
+                ReportRun, run_id
+            )
+
+            if run is not None:
+                session.delete(run)
