@@ -15,10 +15,7 @@ from app.reports.renderer import render_report
 from app.collectors.news.tavily import TavilyNewsCollector
 from app.pipeline.data_loader import load_json
 from app.pipeline.daily_job import run_daily_report
-from app.pipeline.run_artifacts import (
-    load_run_data,
-    save_json
-)
+from app.pipeline.run_artifacts import save_json
 from app.pipeline.report_generation import (
     generate_validated_report
 )
@@ -200,31 +197,11 @@ def generate_report_run(
             f"{validation_result['total_checks']})"
         )
 
-        generated_report["validation"] = (validation_result)
-
-        save_json(
-            run_dir / "validation.json",
-            validation_result
-        )
-
-        if not validation_result["passed"]:
-            save_json(run_dir / "rejected.json", generated_report)
-
-            failures = [
-                f"[{check['name']}] {check['detail']}"
-                for check in validation_result["checks"]
-                if not check["passed"]
-            ]
-            raise RuntimeError("Report validation failed. " + " / ".join(failures))
-
-        print(
-            "[5/7] Report validation passed. "
-            f"({validation_result['passed_checks']}/"
-            f"{validation_result['total_checks']})"
-        )
-
         # 6. 보고서 렌더링
-        markdown_report = render_report(analysis_data, generated_report)
+        markdown_report = render_report(
+            analysis_data,
+            generated_report
+        )
 
         print("[6/7] Report rendered.")
 

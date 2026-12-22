@@ -13,7 +13,15 @@ from app.pipeline.run_artifacts import load_run_data
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Import a completed report run into PostgreSQL")
+    parser = argparse.ArgumentParser(
+        description="Import a completed report run into PostgreSQL"
+    )
+
+    parser.add_argument(
+        "run_dir",
+        type=Path,
+        help="Path to a completed report run directory."
+    )
 
     parser.add_argument(
         "--retry-failed-persistence",
