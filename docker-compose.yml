@@ -1,4 +1,21 @@
+x-app-common: &app-common
+  image: ai-investment-report:local
+  build:
+    context: .
+    args:
+      PYTHON_VERSION: ${PYTHON_VERSION:-3.12}
+  init: true
+
+x-db-environment: &db-environment
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: ${DB_NAME}
+  DB_USER: ${DB_USER}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+
 services:
+
+  # 1. PostgreSQL
   db:
     image: postgres:16
     restart: unless-stopped
@@ -22,5 +39,122 @@ services:
       timeout: 5s
       retries: 10
 
+  # 2. DB 마이그레이션
+  migrate:
+    <<: *app-common
+
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+
+    environment:
+      <<: *db-environment
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    restart: "no"
+
+  # 3. FastAPI 서버
+  api:
+    <<: *app-common
+
+    command:
+      - uvicorn
+      - app.api.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+
+    environment:
+      <<: *db-environment
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  # 4. Streamlit 대시보드
+  dashboard:
+    <<: *app-common
+
+    command:
+      - streamlit
+      - run
+      - dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+
+    environment:
+      API_BASE_URL: http://api:8000
+
+    ports:
+      - "127.0.0.1:8501:8501"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  # 5. 일일 보고서 스케줄러
+  scheduler:
+    <<: *app-common
+
+    command: ["python", "-m", "scripts.run_scheduler"]
+
+    environment:
+      <<: *db-environment
+
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+
+      KIS_APP_KEY: ${KIS_APP_KEY:-}
+      KIS_APP_SECRET: ${KIS_APP_SECRET:-}
+      KIS_BASE_URL: ${KIS_BASE_URL:-https://openapi.koreainvestment.com:9443}
+
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+
+    volumes:
+      - ./outputs:/app/outputs
+      - kis_token_cache:/app/.kis-cache
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    stop_signal: SIGINT
+    stop_grace_period: 10m
+
+    restart: unless-stopped
+
 volumes:
   postgres_data:
+  kis_token_cache:
