@@ -16,7 +16,12 @@ class FinancialClaims(BaseModel):
 
     top_negative_contributor_code: StockCode | None = Field(description="최대 음의 수익률 기여 종목 코드. 없으면 null")
 
-    mentioned_stock_codes: list[str] | None = Field(description="분석 문장에서 언급한 모든 종목의 종목 코드")
+    mentioned_stock_codes: list[StockCode] = Field(
+        description=(
+            "분석 문장에서 언급한 모든 종목의 종목 코드. "
+            "언급한 종목이 없으면 빈 리스트를 반환한다."
+        )
+    )
 
 
 class NewsInsight(BaseModel):
