@@ -1,17 +1,17 @@
-
 import os
 
-from pathlib import Path
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
 
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
-from app.database.connection import (
-    get_engine,
-    create_session_factory
-)
+import main as pipeline_main
+
+from app.database.connection import create_session_factory
 
 from app.database.models import (
     ReportRun,
@@ -24,51 +24,78 @@ from app.database.repository import (
     create_running_run,
     mark_run_failed,
     to_date,
-    to_datetime
+    to_datetime,
+    save_completed_run
 )
 
-from app.database.repository import save_completed_run
+from app.pipeline import report_generation
+from app.pipeline.run_artifacts import load_run_data
 
-from scripts.import_report_run import load_run_data
 
-
-@pytest.fixture
+@pytest.fixture(scope="session")
 def session_factory():
 
-    run_dir = os.getenv("TEST_REPORT_RUN_DIR")
+    test_database_url = os.getenv("TEST_DATABASE_URL")
 
-    if not run_dir:
+    if not test_database_url:
+
+        if os.getenv("CI") == "true":
+            pytest.fail(
+                "TEST_DATABASE_URL is required in CI."
+            )
+
         pytest.skip(
-            "TEST_REPORT_RUN_DIR is not configured."
+            "TEST_DATABASE_URL is not configured."
         )
 
-    engine = get_engine()
+    url = make_url(test_database_url)
+
+    # 운영 DB에 대한 테스트 실행 방지
+    if (
+        url.get_backend_name() != "postgresql"
+        or url.database != "investment_report_test"
+    ):
+        pytest.fail(
+            "Repository tests require a dedicated test database."
+        )
+
+    engine = create_engine(
+        url,
+        pool_pre_ping=True
+    )
 
     try:
-
         yield create_session_factory(engine)
 
     finally:
-
         engine.dispose()
 
 
 @pytest.fixture
-def run_data():
+def run_data(monkeypatch, tmp_path):
 
-    run_dir = os.getenv("TEST_REPORT_RUN_DIR")
+    # 실제 outputs 디렉터리 대신 테스트 임시 경로 사용
+    monkeypatch.setattr(
+        pipeline_main,
+        "OUTPUT_DIR",
+        tmp_path
+    )
 
-    if not run_dir:
-        pytest.skip(
-            "TEST_REPORT_RUN_DIR is not configured."
-        )
+    # OpenAI API 호출을 Mock 응답으로 대체
+    monkeypatch.setattr(
+        report_generation,
+        "generate_report",
+        fake_generate_report
+    )
 
-    data = load_run_data(Path(run_dir))
+    report_path = pipeline_main.generate_report_run(
+        mode="sample",
+        requested_date=None,
+        run_id=uuid4().hex,
+        started_at=datetime.now(timezone.utc)
+    )
 
-    # 기존 보고서와 충돌하지 않도록 신규 테스트 ID 사용
-    data["status"]["run_id"] = uuid4().hex
-
-    return data
+    return load_run_data(report_path.parent)
 
 
 # 1. 정상 저장 테스트
@@ -341,3 +368,64 @@ def test_failed_run_status(
 
             if run is not None:
                 session.delete(run)
+
+def fake_generate_report(
+    analysis_data: dict,
+    *,
+    validation_feedback=None
+) -> dict:
+    """외부 API 호출 없이 검증 가능한 샘플 보고서 반환."""
+
+    return {
+        "report": {
+            "executive_summary": "모의 포트폴리오 상승",
+            "market_analysis": "국내 시장 동향 분석",
+            "portfolio_analysis": "벤치마크 대비 초과수익",
+            "performance_drivers": [
+                "SK하이닉스 상승",
+                "NAVER 하락"
+            ],
+            "risk_factors": [
+                "반도체 업종 집중 위험"
+            ],
+            "monitoring_points": [
+                "시장 변동성 확인"
+            ],
+            "data_limitations": [
+                "가상의 시장 및 뉴스 데이터"
+            ],
+            "financial_claims": {
+                "portfolio_direction": "positive",
+                "benchmark_relation": "outperform",
+                "top_positive_contributor_code": "000660",
+                "top_negative_contributor_code": "035420",
+                "mentioned_stock_codes": [
+                    "005930",
+                    "000660",
+                    "035420"
+                ]
+            },
+            "news_insights": [
+                {
+                    "topic": "반도체 설비 투자",
+                    "summary": "가상의 신규 설비 투자 계획",
+                    "potential_impact": "반도체 업종에 영향 가능",
+                    "related_stock_codes": [
+                        "005930",
+                        "000660"
+                    ],
+                    "source_news_ids": [
+                        "sample_news_001"
+                    ]
+                }
+            ]
+        },
+        "metadata": {
+            "model": "mock-model",
+            "response_id": "mock-response",
+            "generation_time_seconds": 0.0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0
+        }
+    }

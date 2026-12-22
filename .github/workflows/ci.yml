@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  build-and-test:
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 20
+
+    # CI 전용 PostgreSQL
+    services:
+
+      postgres:
+        image: postgres:16
+
+        env:
+          POSTGRES_DB: investment_report_test
+          POSTGRES_USER: investment_test
+          POSTGRES_PASSWORD: ci_test_password
+
+        ports:
+          - "5432:5432"
+
+        options: >-
+          --health-cmd "pg_isready -U investment_test -d investment_report_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # 운영 환경과 분리된 테스트 설정
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_NAME: investment_report_test
+      DB_USER: investment_test
+      DB_PASSWORD: ci_test_password
+      TEST_DATABASE_URL: postgresql+psycopg://investment_test:ci_test_password@127.0.0.1:5432/investment_report_test
+
+    steps:
+
+      # 1. 소스 코드 가져오기
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # 2. Docker Compose 설정 확인
+      - name: Validate Docker Compose
+        run: docker compose config --quiet
+
+      # 3. Docker 이미지 빌드
+      - name: Build application image
+        run: |
+          docker build \
+            -t ai-investment-report:ci .
+
+      # 4. Python 의존성 검증
+      - name: Check Python dependencies
+        run: |
+          docker run --rm --network none \
+            ai-investment-report:ci \
+            python -m pip check
+
+      # 5. 주요 모듈 import 검증
+      - name: Check application imports
+        run: |
+          docker run --rm --network none \
+            --workdir /tmp \
+            ai-investment-report:ci \
+            python -c "import dashboard.api_client; import app.api.main; import scripts.run_scheduler"
+
+      # 6. 단위 테스트
+      - name: Run unit tests
+        run: |
+          docker run --rm --network none \
+            ai-investment-report:ci \
+            python -m pytest -q \
+            --ignore=tests/test_repository.py
+
+      # 7. DB 마이그레이션
+      - name: Apply database migrations
+        run: |
+          docker run --rm --network host \
+            -e DB_HOST \
+            -e DB_PORT \
+            -e DB_NAME \
+            -e DB_USER \
+            -e DB_PASSWORD \
+            ai-investment-report:ci \
+            python -m alembic upgrade head
+
+      # 8. PostgreSQL 통합 테스트
+      - name: Run PostgreSQL integration tests
+        run: |
+          docker run --rm --network host \
+            -e TEST_DATABASE_URL \
+            -e CI=true \
+            ai-investment-report:ci \
+            python -m pytest \
+            tests/test_repository.py -v
