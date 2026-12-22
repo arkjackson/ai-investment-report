@@ -34,6 +34,7 @@ def valid_report():
             "risk_factors": ["종목 집중 위험"],
             "monitoring_points": ["주가 변화 확인"],
             "data_limitations": ["가상 데이터"],
+            "news_insights": [],
             "financial_claims": {
                 "portfolio_direction": "positive",
                 "benchmark_relation": "outperform",
@@ -49,7 +50,7 @@ def test_valid_report(analysis_data, valid_report):
     result = validate_report(analysis_data,valid_report)
 
     assert result["passed"] is True
-    assert result["passed_checks"] == 6
+    assert result["passed_checks"] == 10
 
 
 @pytest.mark.parametrize(

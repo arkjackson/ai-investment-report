@@ -11,11 +11,17 @@ from dotenv import load_dotenv
 from app.analytics.portfolio import analyze_portfolio
 from app.pipeline.data_loader import load_sample_data, load_live_data
 from app.pipeline.input_validator import validate_inputs
-from app.llm.generator import generate_report
 from app.reports.renderer import render_report
-from app.reports.validator import validate_report
 from app.collectors.news.tavily import TavilyNewsCollector
 from app.pipeline.data_loader import load_json
+from app.pipeline.daily_job import run_daily_report
+from app.pipeline.run_artifacts import (
+    load_run_data,
+    save_json
+)
+from app.pipeline.report_generation import (
+    generate_validated_report
+)
 
 from app.database.connection import (
     get_engine,
@@ -33,11 +39,6 @@ from app.pipeline.run_artifacts import load_run_data
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 OUTPUT_DIR = BASE_DIR / "outputs"
-
-def save_json(file_path: Path, data: dict) -> None:
-    """딕셔너리 JSON 파일로 저장"""
-    with file_path.open("w", encoding="utf-8") as file:
-        json.dump(data, file, ensure_ascii=False, indent=4, allow_nan=False)
 
 def validate_analysis(result: dict) -> None:
     summary = result["summary"]
@@ -183,13 +184,21 @@ def generate_report_run(
 
         print("[3/7] Portfolio analysis completed.")
 
-        # 4. LLM 보고서 생성
-        generated_report = generate_report(analysis_data)
+        # 4~5. LLM 보고서 생성 및 정합성 검증
+        generated_report = generate_validated_report(
+            analysis_data=analysis_data,
+            run_dir=run_dir
+        )
+
+        validation_result = generated_report["validation"]
 
         print("[4/7] LLM report generated.")
 
-        # 5. LLM 보고서 검증
-        validation_result = validate_report(analysis_data, generated_report)
+        print(
+            "[5/7] Report validation passed. "
+            f"({validation_result['passed_checks']}/"
+            f"{validation_result['total_checks']})"
+        )
 
         generated_report["validation"] = (validation_result)
 
@@ -201,7 +210,11 @@ def generate_report_run(
         if not validation_result["passed"]:
             save_json(run_dir / "rejected.json", generated_report)
 
-            failures = [check["detail"] for check in validation_result["checks"] if not check["passed"]]
+            failures = [
+                f"[{check['name']}] {check['detail']}"
+                for check in validation_result["checks"]
+                if not check["passed"]
+            ]
             raise RuntimeError("Report validation failed. " + " / ".join(failures))
 
         print(
@@ -360,10 +373,13 @@ def main():
     if args.mode == "sample" and args.date is not None:
         parser.error("--date is only supported in live mode.")
 
-    run_pipeline(
-        mode=args.mode,
-        requested_date=args.date
-    )
+    if args.mode == "live":
+        result = run_daily_report(report_date=args.date, pipeline=run_pipeline)
+
+        print(f"[DAILY JOB] Result: {result}")
+
+    else:
+        run_pipeline(mode="sample")
 
 if __name__ == "__main__":
     main()

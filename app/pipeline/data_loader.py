@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date
 
 from app.collectors.kis.auth import KISAuth
 from app.collectors.kis.client import KISClient
 from app.collectors.kis.market import KISMarketCollector
+from app.pipeline.trading_time import ensure_report_date_ready
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE_DIR / "data"
@@ -35,10 +35,7 @@ def load_sample_data() -> tuple[dict, dict]:
 def load_live_data(report_date: date) -> tuple[dict, dict]:
     """실제 시장 데이터 기반 모의 운용 데이터 로딩"""
 
-    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
-
-    if report_date >= today:
-        raise ValueError("Use a completed historical trading date.")
+    ensure_report_date_ready(report_date)
 
     portfolio_path = OUTPUT_DIR / "portfolio_live.json"
 

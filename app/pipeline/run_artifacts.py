@@ -1,6 +1,19 @@
+import json
 from pathlib import Path
 
 from app.pipeline.data_loader import load_json
+
+def save_json(file_path: Path, data: dict) -> None:
+    """딕셔너리를 JSON 파일로 저장."""
+
+    with file_path.open("w", encoding="utf-8") as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=4,
+            allow_nan=False
+        )
 
 def load_run_data(run_dir: Path) -> dict:
     """실행별로 저장된 보고서 데이터를 불러옴"""
